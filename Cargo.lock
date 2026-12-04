@@ -89,7 +89,7 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 [[package]]
 name = "nimbo"
 version = "0.0.1"
-source = "git+https://github.com/vladkens/nimbo?rev=8e4cc3a#8e4cc3a85db0c8c664bc62ee9267494663d4a01a"
+source = "git+https://github.com/vladkens/nimbo?rev=b050385#b050385fa37ee4fc6e35b53e368d279af1c8a911"
 dependencies = [
  "block2",
  "dispatch2",
