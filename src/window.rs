@@ -325,7 +325,7 @@ impl App for Form {
     ui.fit_window_height(WIDTH, 200.0, 800.0);
     let before = self.shown.settings;
     let fs = FormStyle::plates(&ui.theme());
-    ui.col(Style::new().grow().bg(fs.bg()), |ui| {
+    ui.col(Style::new().w(grow()).h(grow()).bg(fs.bg()), |ui| {
       ui.id("tabs").toolbar_tabs(&fs, &mut self.page, &pages());
       // Keyed by the tab: each page's switches keep their own state.
       ui.id(("page", self.page)).col(fs.page(), |ui| match self.page {
