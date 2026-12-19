@@ -7,8 +7,8 @@
 //! nimbo lacks is AppKit's, in `appkit.rs`. Updates come in place from GitHub's releases
 //! (`updater.rs`). Run with arguments, the binary is the command line (`cli.rs`), which asks the
 //! running app: on, off, the status, and holds by name or for a command, which keep the Mac awake
-//! beside the session. The menu and the window speak the Mac's language from nimbo's gettext
-//! catalogs ([`LOCALES`]); the command line speaks English.
+//! beside the session. The menu and the window speak the Mac's language from `locales.toml`
+//! ([`LOCALES`]); the command line speaks English.
 //!
 //!   make run
 
@@ -48,21 +48,9 @@ const RELEASE: AppInfo = AppInfo::new("me.vladkens.awake", "Awake").presence(Pre
 const DEV: AppInfo =
   AppInfo::new("me.vladkens.awake-dev", "Awake Dev").presence(Presence::Accessory);
 const HOUR: Duration = minutes(60);
-/// The app's translations (`make i18n` keeps them): its English texts are the keys.
-const LOCALES: Localizations = &[
-  ("de", include_str!("../locales/de.po")),
-  ("es", include_str!("../locales/es.po")),
-  ("fr", include_str!("../locales/fr.po")),
-  ("it", include_str!("../locales/it.po")),
-  ("ja", include_str!("../locales/ja.po")),
-  ("ko", include_str!("../locales/ko.po")),
-  ("pl", include_str!("../locales/pl.po")),
-  ("pt-BR", include_str!("../locales/pt-BR.po")),
-  ("ru", include_str!("../locales/ru.po")),
-  ("tr", include_str!("../locales/tr.po")),
-  ("uk", include_str!("../locales/uk.po")),
-  ("zh-Hans", include_str!("../locales/zh-Hans.po")),
-];
+/// The app's translations, every language side by side (`make i18n` keeps them): its English
+/// texts are the keys.
+const LOCALES: Localizations = include_str!("../locales.toml");
 /// The timed sessions of the Keep Awake For submenu.
 const LENGTHS: [Duration; 6] =
   [minutes(15), minutes(30), HOUR, minutes(2 * 60), minutes(4 * 60), minutes(8 * 60)];
@@ -986,21 +974,11 @@ mod tests {
     assert_eq!(Why::Floor(19).text(Lang::English), "low battery (19%)");
   }
 
-  /// Each catalog has every text translated and none fuzzy: `make i18n` brings them up to the
-  /// sources.
+  /// Every text is translated in every language, its placeholders and plural forms right:
+  /// `make i18n` brings the file up to the code.
   #[test]
-  fn every_catalog_is_complete() {
-    for (tag, po) in LOCALES {
-      for entry in po.split("\n\n").skip(1).filter(|e| !e.trim().is_empty()) {
-        assert!(!entry.contains("#, fuzzy"), "{tag}: fuzzy: {entry}");
-        let lines: Vec<&str> = entry.lines().collect();
-        for (i, line) in lines.iter().enumerate() {
-          let next = lines.get(i + 1).is_some_and(|l| l.starts_with('"'));
-          let empty = line.starts_with("msgstr") && line.ends_with(" \"\"") && !next;
-          assert!(!empty, "{tag}: not translated: {entry}");
-        }
-      }
-    }
+  fn localizations() {
+    nimbo::check_localizations("locales.toml", "src");
   }
 
   fn rule(settings: &Settings, low_power: bool, battery: Option<Battery>) -> Option<Why> {
