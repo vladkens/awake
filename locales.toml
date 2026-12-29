@@ -214,6 +214,20 @@ tr = "{version} indiriliyor… %{done}"
 uk = "Завантаження {version}… {done} %"
 zh-Hans = "正在下载 {version}… {done}%"
 
+["For an external display."]
+de = "Für ein externes Display."
+es = "Para una pantalla externa."
+fr = "Pour un écran externe."
+it = "Per un monitor esterno."
+ja = "外部ディスプレイ用です。"
+ko = "외장 디스플레이용입니다."
+pl = "Dla monitora zewnętrznego."
+pt-BR = "Para uma tela externa."
+ru = "Для внешнего монитора."
+tr = "Harici ekran için."
+uk = "Для зовнішнього монітора."
+zh-Hans = "用于外接显示器。"
+
 # Translators: {names} are the command line's holds, by the names it gave them.
 ["for {names}"]
 de = "für {names}"
@@ -340,6 +354,21 @@ ru = "Awake включается сразу при запуске."
 tr = "Uyanık tutma, Awake açılınca başlar."
 uk = "Awake вмикається одразу під час запуску."
 zh-Hans = "Awake 打开时即开始保持唤醒。"
+
+# Translators: the row under "Let the display sleep": the display stays on.
+["Keep it on with the lid closed"]
+de = "Bei geschlossenem Deckel anlassen"
+es = "Mantenerla encendida con la tapa cerrada"
+fr = "Le garder allumé capot fermé"
+it = "Tienilo acceso con il coperchio chiuso"
+ja = "カバーを閉じたときはオンのままにする"
+ko = "덮개를 닫으면 켜진 상태로 유지"
+pl = "Zostaw włączony przy zamkniętej klapie"
+pt-BR = "Mantê-la ligada com a tampa fechada"
+ru = "Не гасить при закрытой крышке"
+tr = "Kapak kapalıyken açık tut"
+uk = "Не вимикати із закритою кришкою"
+zh-Hans = "合盖时保持开启"
 
 ["Keeping awake"]
 de = "Hält wach"

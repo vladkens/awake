@@ -38,7 +38,7 @@ How it compares, measured on an M5 with macOS 27.2:
 
 - ☕ **A click never toggles**: the cup opens the menu, so a missed click turns nothing off
 - ⏱️ **For a while or until off**: 15 min to 8 h, the time left in the menu and beside the cup
-- 🖥️ **Lets the display sleep**: only the Mac stays awake (`caffeinate -i` instead of `-d`)
+- 🖥️ **Lets the display sleep**: only the Mac stays awake, or an external display too, lid closed
 - 🔒 **Turns off when the screen locks**
 - 🔋 **Battery rules**: off below a level (10–90 %), in Low Power Mode or when unplugged
 - 🚀 **Starts with the Mac**: launch at login, and keep awake at launch

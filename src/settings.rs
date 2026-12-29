@@ -10,6 +10,8 @@ pub struct Settings {
   pub on_launch: bool,
   /// Only the system stays awake, the display sleeps as set (`caffeinate -i`).
   pub display_sleeps: bool,
+  /// But not with the lid closed: an external display stays on.
+  pub lid_display: bool,
   /// Locking the screen ends it.
   pub off_on_lock: bool,
   /// A timed session's time left beside the icon.
@@ -34,10 +36,11 @@ pub const LOGIN: &str = "launch-at-login";
 const OFF_BELOW: &str = "off-below";
 
 /// The window's settings as `awake set` names them: what each takes and does.
-pub const NAMES: [(&str, &str, &str); 8] = [
+pub const NAMES: [(&str, &str, &str); 9] = [
   (LOGIN, "on|off", "Open Awake when you log in"),
   ("awake-at-launch", "on|off", "Turn Keep Awake on as Awake opens"),
   ("display-sleep", "on|off", "Let the display sleep: only the Mac stays awake"),
+  ("lid-display", "on|off", "But keep it on with the lid closed"),
   ("off-on-lock", "on|off", "Turn off when the screen locks"),
   ("show-time-left", "on|off", "Show the time left beside the cup"),
   (OFF_BELOW, "10-90|off", "Turn off below this battery level, by tens"),
@@ -50,6 +53,7 @@ impl Default for Settings {
     Self {
       on_launch: false,
       display_sleeps: false,
+      lid_display: false,
       off_on_lock: false,
       show_left: false,
       floor_on: false,
@@ -62,6 +66,7 @@ impl Default for Settings {
 
 const ON_LAUNCH: &str = "activateOnLaunch";
 const DISPLAY_SLEEPS: &str = "allowDisplaySleep";
+const LID_DISPLAY: &str = "keepDisplayOnWithLidClosed";
 const OFF_ON_LOCK: &str = "deactivateOnScreenLock";
 const SHOW_LEFT: &str = "showTimeLeftInMenuBar";
 const FLOOR_ON: &str = "batteryFloorEnabled";
@@ -79,6 +84,7 @@ impl Settings {
     Self {
       on_launch: flag(ON_LAUNCH),
       display_sleeps: flag(DISPLAY_SLEEPS),
+      lid_display: flag(LID_DISPLAY),
       off_on_lock: flag(OFF_ON_LOCK),
       show_left: flag(SHOW_LEFT),
       floor_on: flag(FLOOR_ON),
@@ -93,12 +99,18 @@ impl Settings {
     let flag = |key, on| defaults.setBool_forKey(on, &NSString::from_str(key));
     flag(ON_LAUNCH, self.on_launch);
     flag(DISPLAY_SLEEPS, self.display_sleeps);
+    flag(LID_DISPLAY, self.lid_display);
     flag(OFF_ON_LOCK, self.off_on_lock);
     flag(SHOW_LEFT, self.show_left);
     flag(FLOOR_ON, self.floor_on);
     defaults.setInteger_forKey(self.floor as isize, &NSString::from_str(FLOOR));
     flag(OFF_IN_LOW_POWER, self.off_in_low_power);
     flag(OFF_UNPLUGGED, self.off_unplugged);
+  }
+
+  /// Whether the display stays on with the Mac; `lid_closed` is `None` on a Mac without a lid.
+  pub fn display_on(&self, lid_closed: Option<bool>) -> bool {
+    !self.display_sleeps || self.lid_display && lid_closed == Some(true)
   }
 
   /// The value of one of [`NAMES`], as [`Settings::set`] takes it.
@@ -127,6 +139,7 @@ impl Settings {
     Some(match name {
       "awake-at-launch" => &mut self.on_launch,
       "display-sleep" => &mut self.display_sleeps,
+      "lid-display" => &mut self.lid_display,
       "off-on-lock" => &mut self.off_on_lock,
       "show-time-left" => &mut self.show_left,
       OFF_BELOW => &mut self.floor_on,
@@ -169,6 +182,19 @@ mod tests {
       s.set(name, "off").unwrap();
       assert_eq!(s.get(name).as_deref(), Some("off"), "{name}");
     }
+  }
+
+  #[test]
+  fn the_display_sleeps_as_the_lid_says() {
+    let lids = [Some(true), Some(false), None];
+    let on = |display_sleeps, lid_display| {
+      let s = Settings { display_sleeps, lid_display, ..Settings::default() };
+      lids.map(|lid| s.display_on(lid))
+    };
+    assert_eq!(on(false, false), [true, true, true]);
+    assert_eq!(on(false, true), [true, true, true]);
+    assert_eq!(on(true, false), [false, false, false]);
+    assert_eq!(on(true, true), [true, false, false]);
   }
 
   #[test]
