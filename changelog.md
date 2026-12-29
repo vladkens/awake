@@ -1,3 +1,13 @@
+## v0.3.1 – 2026-12-29
+
+### Features
+
+- Added Keep it on with the lid closed under Let the display sleep: the laptop's own screen sleeps, an external display stays on while the lid is closed; also `awake set lid-display on` (#23)
+
+**Full Changelog**: https://github.com/vladkens/awake/compare/v0.3.0...v0.3.1
+
+---
+
 ## v0.3.0 – 2026-12-29
 
 ### Features
