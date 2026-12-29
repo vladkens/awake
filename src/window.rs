@@ -28,8 +28,8 @@ const BATTERY: Icon = Icon::new(concat!(
 ));
 
 /// The rows' symbols, in nimbo's 24-unit box, each on a tile of its colour, as System Settings'
-/// sidebar: `power`, `cup.and.saucer`, `display`, `lock`, `timer`, `battery.25percent`,
-/// `powerplug`.
+/// sidebar: `power`, `cup.and.saucer`, `display`, `laptopcomputer`, `lock`, `timer`,
+/// `battery.25percent`, `powerplug`.
 const POWER: Icon = Icon::new("M12 3.5v7.5M7.2 6.6a7.5 7.5 0 1 0 9.6 0");
 const CUP: Icon = Icon::new(
   "M5 8.5h11v5a4.5 4.5 0 0 1-4.5 4.5h-2A4.5 4.5 0 0 1 5 13.5ZM16 10h1a2.5 2.5 0 0 1 0 5h-1.3M4 21h13",
@@ -38,6 +38,8 @@ const SCREEN: Icon = Icon::new(concat!(
   "M5 4.5h14a1.5 1.5 0 0 1 1.5 1.5v9a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 15V6A1.5 1.5 0 0 1 5 4.5Z",
   "M12 16.5v3.5M8.5 20h7"
 ));
+const LAPTOP: Icon =
+  Icon::new("M6 5.5h12A1.5 1.5 0 0 1 19.5 7v8.5h-15V7A1.5 1.5 0 0 1 6 5.5ZM2.5 18.5h19");
 const LOCK: Icon = Icon::new(concat!(
   "M7 10.5h10a1.5 1.5 0 0 1 1.5 1.5v7a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 19v-7A1.5 1.5 0 0 1 7 10.5Z",
   "M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"
@@ -53,6 +55,7 @@ const WHITE: Color = rgb(0xffffff);
 const GREY: Color = rgb(0x8e8e93);
 const ORANGE: Color = rgb(0xff9500);
 const BLUE: Color = rgb(0x0a84ff);
+const TEAL: Color = rgb(0x30b0c7);
 const INDIGO: Color = rgb(0x5e5ce6);
 const PURPLE: Color = rgb(0xbf5af2);
 const GREEN: Color = rgb(0x30b94d);
@@ -88,6 +91,7 @@ const ACKS: [(&str, Localized, &str); 2] = [
 ];
 
 const DISPLAY: Localized = t!("Only the Mac stays awake.");
+const LID: Localized = t!("For an external display.");
 const LOCKS: Localized = t!("Locking the screen ends Keep Awake.");
 const SHOW_LEFT: Localized = t!("Beside the cup, while a timed session runs.");
 const LOGIN: Localized = t!("Awake opens when you log in.");
@@ -105,6 +109,8 @@ pub struct Shown {
   pub settings: Settings,
   /// The Mac has a battery.
   pub battery: bool,
+  /// The Mac has a lid.
+  pub lid: bool,
   /// Launch at login; `Err` where it can't (a bare executable).
   pub login: Result<Login, nimbo::Error>,
   /// The updater's state, `None` where the app can't update.
@@ -163,10 +169,18 @@ impl Form {
       ui.form_row(&tiled(fs, ORANGE), row, |ui| ui.toggle(&mut s.on_launch, ()));
     });
 
+    let lid = self.shown.lid;
     let s = &mut self.shown.settings;
     ui.form_section(fs, t!("Screen"), |ui| {
       let row = FormRow::new(t!("Let the display sleep")).caption(DISPLAY).tile(SCREEN);
       ui.form_row(&tiled(fs, BLUE), row, |ui| ui.toggle(&mut s.display_sleeps, ()));
+
+      if lid {
+        // Translators: the row under "Let the display sleep": the display stays on.
+        let row = FormRow::new(t!("Keep it on with the lid closed")).caption(LID).tile(LAPTOP);
+        ui.disabled(!s.display_sleeps)
+          .form_row(&tiled(fs, TEAL), row, |ui| ui.toggle(&mut s.lid_display, ()));
+      }
 
       let row = FormRow::new(t!("Turn off when the screen locks")).caption(LOCKS).tile(LOCK);
       ui.form_row(&tiled(fs, INDIGO), row, |ui| ui.toggle(&mut s.off_on_lock, ()));
@@ -355,7 +369,7 @@ mod tests {
   /// (`make shots LOCALE=…`), English without it.
   fn window(update: Option<Update>) -> Harness<Form> {
     let settings = Settings { floor_on: true, ..Settings::default() };
-    let shown = Shown { settings, battery: true, login: Ok(Login::Enabled), update };
+    let shown = Shown { settings, battery: true, lid: true, login: Ok(Login::Enabled), update };
     let (cfg, form) = Form::new(shown, |_| {});
     let mut h = Harness::new(form, cfg.size(), 2.0);
     h.set_titlebar(Some(harness::mac_titlebar(cfg.title(), false)));

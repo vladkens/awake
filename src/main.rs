@@ -2,13 +2,14 @@
 //! Awake: keeps the Mac awake from the menu bar, as KeepingYouAwake does. A click on the cup opens
 //! the menu: on until turned off or for one of [`LENGTHS`]. The settings window (Settings… in the
 //! menu, or the app opened again) has the rest: launch at login, on at launch, the display left to
-//! sleep, off when the screen locks, the time left beside the cup, and the battery's rules, which a
-//! session turned on by hand outlives. The status item, the menu and the window are nimbo's; what
-//! nimbo lacks is AppKit's, in `appkit.rs`. Updates come in place from GitHub's releases
-//! (`updater.rs`). Run with arguments, the binary is the command line (`cli.rs`), which asks the
-//! running app: on, off, the status, the window's settings, and holds by name or for a command,
-//! which keep the Mac awake beside the session. The menu and the window speak the Mac's language
-//! from `locales.toml` ([`LOCALES`]); the command line speaks English.
+//! sleep, but for an external one with the lid closed, off when the screen locks, the time left
+//! beside the cup, and the battery's rules, which a session turned on by hand outlives. The status
+//! item, the menu and the window are nimbo's; what nimbo lacks is AppKit's, in `appkit.rs`. Updates
+//! come in place from GitHub's releases (`updater.rs`). Run with arguments, the binary is the
+//! command line (`cli.rs`), which asks the running app: on, off, the status, the window's settings,
+//! and holds by name or for a command, which keep the Mac awake beside the session. The menu and
+//! the window speak the Mac's language from `locales.toml` ([`LOCALES`]); the command line speaks
+//! English.
 //!
 //!   make run
 
@@ -29,7 +30,7 @@ use cli::Request;
 use nimbo::tray::Tray;
 use nimbo::{
   AppInfo, Item, Localizations, Localized, Main, Menu, Presence, Proxy, Shortcut, Window,
-  autostart, t, tn,
+  autostart, hardware, system, t, tn,
 };
 use power::{Assertion, Battery, Change};
 use settings::Settings;
@@ -93,6 +94,8 @@ struct State {
   /// While open: opened when asked, dropped when closed.
   window: Option<Window<Form>>,
   settings: Settings,
+  /// The assertions keep the display on too.
+  display: bool,
   session: Option<Session>,
   holds: Holds,
   /// The holds' assertion, while there are any and no rule says no.
@@ -272,22 +275,30 @@ impl State {
 
   /// The settings changed, in the window or by `awake set`: saved and followed at once.
   fn change(&mut self, settings: Settings) {
-    let display = settings.display_sleeps != self.settings.display_sleeps;
     self.settings = settings;
-    // The assertion of the other kind, for the same session.
-    if display && let Some(session) = self.session.take() {
-      match Assertion::new(!settings.display_sleeps) {
+    self.follow();
+    self.settings.save();
+    self.enforce();
+    self.hold();
+  }
+
+  /// The display stays on or sleeps as the settings and the lid now say: the assertions of the
+  /// other kind, for the same session and holds.
+  fn follow(&mut self) {
+    let display = self.settings.display_on(hardware::lid_closed());
+    if display == self.display {
+      return;
+    }
+
+    self.display = display;
+    if let Some(session) = self.session.take() {
+      match Assertion::new(display) {
         Some(assertion) => self.session = Some(Session { _assertion: assertion, ..session }),
         None => self.stop(Some(Why::Refused)),
       }
     }
 
-    if display {
-      self.held = None;
-    }
-
-    self.settings.save();
-    self.enforce();
+    self.held = None;
     self.hold();
   }
 
@@ -331,6 +342,7 @@ impl State {
         self.timer += 1;
         self.expire();
         self.check(false);
+        self.follow();
         self.hold();
       }
       Change::Locked if self.settings.off_on_lock && self.session.is_some() => {
@@ -367,7 +379,7 @@ impl State {
       return;
     }
 
-    let Some(assertion) = Assertion::new(!self.settings.display_sleeps) else {
+    let Some(assertion) = Assertion::new(self.display) else {
       self.stop(Some(Why::Refused));
       return;
     };
@@ -460,7 +472,7 @@ impl State {
     if self.holds.is_empty() || self.why_not().is_some() {
       self.held = None;
     } else if self.held.is_none() {
-      self.held = Assertion::new(!self.settings.display_sleeps);
+      self.held = Assertion::new(self.display);
     }
 
     self.hold_timer += 1;
@@ -642,6 +654,7 @@ impl State {
     Shown {
       settings: self.settings,
       battery: power::battery().is_some(),
+      lid: hardware::lid_closed().is_some(),
       login: autostart::state(&INFO),
       update: self.updater.showing().cloned(),
     }
@@ -903,11 +916,13 @@ fn start(main: &mut Main, failed: Option<String>) {
     updater.relaunched(why);
   }
 
+  let settings = Settings::load();
   let state = State {
     tray,
     proxy: main.proxy(),
     window: None,
-    settings: Settings::load(),
+    settings,
+    display: settings.display_on(hardware::lid_closed()),
     session: None,
     holds: BTreeMap::new(),
     held: None,
@@ -924,6 +939,16 @@ fn start(main: &mut Main, failed: Option<String>) {
   };
   STATE.set(Some(state));
   cli::listen(main.proxy(), on_request, |conn| with_state(|state| state.on_closed(conn)));
+
+  let lid = main.watch(&[system::Change::Lid], |_, _| {
+    with_state(|state| {
+      state.follow();
+      state.show();
+    });
+  });
+  if let Err(e) = lid {
+    tracing::warn!("lid: {e}");
+  }
 
   let watch = power::watch(|change| with_state(|state| state.on_power(change)));
   with_state(|state| {
