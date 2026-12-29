@@ -1,13 +1,14 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/awake
 //! The command line, the app's own binary run with arguments: `awake on 1h`, `awake off`,
 //! `awake status`, holds for scripts and agents' hooks (`awake hold claude --for 1h`,
-//! `awake release claude`), and `awake -- make build`, awake while the command runs. Each command
-//! asks the running app over a Unix socket, one line there and a reply back ([`Request`]), and
-//! opens the app first when it would keep the Mac awake. A command's hold lasts as long as its
-//! connection: the app lets go when `awake --` ends, however it ends.
+//! `awake release claude`), `awake -- make build`, awake while the command runs, and the window's
+//! settings (`awake set display-sleep on`). Each command asks the running app over a Unix socket,
+//! one line there and a reply back ([`Request`]), and opens the app first when it would keep the
+//! Mac awake. A command's hold lasts as long as its connection: the app lets go when `awake --`
+//! ends, however it ends.
 
 use std::ffi::OsString;
-use std::io::{self, BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, IsTerminal, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
@@ -18,25 +19,51 @@ use std::time::{Duration, Instant};
 
 use nimbo::Proxy;
 
-use crate::INFO;
 use crate::power::Assertion;
-
-const USAGE: &str = "\
-Keeps the Mac awake through the Awake menu bar app.
-
-Usage:
-  awake on [LENGTH]               until turned off, or for LENGTH: 90 (minutes), 45m, 2h, 1h30m
-  awake off                       turn off, holds too
-  awake status                    what keeps the Mac awake
-  awake hold NAME [--for LENGTH]  until `awake release NAME`, or for LENGTH
-  awake release NAME              end the hold NAME
-  awake -- COMMAND [ARGS...]      while COMMAND runs; exits with its status
-";
+use crate::settings::NAMES;
+use crate::{INFO, VERSION};
 
 /// The longest a session or a hold lasts.
 const MAX: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 /// How long a command waits for the app it opened to listen, and for a reply.
 const LAUNCH: Duration = Duration::from_secs(5);
+
+/// `awake help`: the commands and the settings, a line each.
+fn help() -> String {
+  let b = |x: &str| paint("1", x);
+  let line = |x: String, what: &str| format!("  {}  {what}\n", paint("36", &x));
+  let cmds = [
+    ("on [length]", "Keep awake until turned off, or for a while"),
+    ("off", "Turn off, holds too"),
+    ("status", "Show what keeps the Mac awake"),
+    ("hold <name> [--for <length>]", "Keep awake for a script or an agent, by name"),
+    ("release <name>", "End that hold"),
+    ("-- <cmd>", "Keep awake while a command runs"),
+    ("set", "Show the settings"),
+    ("set <setting> <value>", "Change a setting at once"),
+  ];
+  let cmds: String = cmds.iter().map(|(x, what)| line(format!("{x:<28}"), what)).collect();
+  let settings = NAMES.iter().map(|(x, takes, what)| line(format!("{x:<16}  {takes:<10}"), what));
+  let settings: String = settings.collect();
+
+  format!(
+    "{} {VERSION}: keeps your Mac awake from the menu bar\n\n{} awake <command> [args]\n\n\
+     {}\n{cmds}\n{}\n{settings}\n\
+     {} 90 (minutes), 45m, 2h or 1h30m\nDocs: {}\n",
+    b("awake"),
+    b("Usage:"),
+    b("Commands:"),
+    b("Settings:"),
+    b("Length:"),
+    env!("CARGO_PKG_REPOSITORY"),
+  )
+}
+
+/// Colored when stdout is a terminal and NO_COLOR isn't set (https://no-color.org).
+fn paint(code: &str, x: &str) -> String {
+  let on = io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none_or(|x| x.is_empty());
+  if on { format!("\x1b[{code}m{x}\x1b[0m") } else { x.to_string() }
+}
 
 /// What a command asks the app, as a line on the socket: lengths in whole seconds.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -45,6 +72,10 @@ pub enum Request {
   On(Option<Duration>),
   Off,
   Status,
+  /// `set`: the settings.
+  Settings,
+  /// `set NAME VALUE`.
+  Set(String, String),
   /// `hold NAME [secs]`: again renews it.
   Hold(String, Option<Duration>),
   /// `release NAME`: nothing when there is no such hold.
@@ -60,6 +91,8 @@ impl Request {
       Request::On(length) => format!("on{}", secs(length).unwrap_or_default()),
       Request::Off => "off".into(),
       Request::Status => "status".into(),
+      Request::Settings => "set".into(),
+      Request::Set(name, value) => format!("set {name} {value}"),
       Request::Hold(name, length) => format!("hold {name}{}", secs(length).unwrap_or_default()),
       Request::Release(name) => format!("release {name}"),
       Request::Run(name) => format!("run {name}"),
@@ -78,6 +111,8 @@ impl Request {
       ["on", s] => Request::On(Some(secs(s)?)),
       ["off"] => Request::Off,
       ["status"] => Request::Status,
+      ["set"] => Request::Settings,
+      ["set", name, value] => Request::Set(name.into(), value.into()),
       ["hold", name] => Request::Hold(name.into(), None),
       ["hold", name, s] => Request::Hold(name.into(), Some(secs(s)?)),
       ["release", name] => Request::Release(name.into()),
@@ -113,20 +148,23 @@ fn parse(args: &[OsString]) -> Result<Cmd, String> {
   let args = args.ok_or("an argument that isn't UTF-8")?;
   let ask = |r| Ok(Cmd::Ask(r));
   match args[..] {
-    ["help" | "-h" | "--help"] => Ok(Cmd::Help),
+    ["help", ..] => Ok(Cmd::Help),
+    _ if args.iter().any(|x| ["-h", "--help"].contains(x)) => Ok(Cmd::Help),
     ["on"] => ask(Request::On(None)),
     ["on", l] => ask(Request::On(Some(length(l)?))),
     ["off"] => ask(Request::Off),
     ["status"] => ask(Request::Status),
+    ["set"] => ask(Request::Settings),
+    ["set", n, v] => ask(Request::Set(name(n)?, name(v)?)),
     ["hold", n] => ask(Request::Hold(name(n)?, None)),
     ["hold", n, "--for", l] => ask(Request::Hold(name(n)?, Some(length(l)?))),
     ["release", n] => ask(Request::Release(name(n)?)),
     ["--"] => Err("no command after --".into()),
-    _ => Err(format!("unknown command: awake {}", args.join(" "))),
+    _ => Err(format!("unknown command {}: see awake help", args.join(" "))),
   }
 }
 
-/// A hold's name: one word, as the socket's line takes it.
+/// A name or a setting's value: one word, as the socket's line takes it.
 fn name(s: &str) -> Result<String, String> {
   if s.is_empty() || s.contains(char::is_whitespace) || s.starts_with('-') {
     return Err(format!("bad name {s:?}: one word"));
@@ -194,14 +232,14 @@ pub fn main(args: &[OsString]) -> i32 {
   let cmd = match parse(args) {
     Ok(cmd) => cmd,
     Err(e) => {
-      eprintln!("awake: {e}\n\n{USAGE}");
+      eprintln!("awake: {e}");
       return 2;
     }
   };
 
   match cmd {
     Cmd::Help => {
-      print!("{USAGE}");
+      print!("{}", help());
       0
     }
     Cmd::Ask(request) => ask(request),
@@ -236,7 +274,7 @@ fn ask(request: Request) -> i32 {
     return 1;
   }
 
-  if request == Request::Status {
+  if matches!(request, Request::Status | Request::Settings) {
     print!("{reply}");
   }
 
@@ -449,15 +487,32 @@ mod tests {
     assert_eq!(parse(&args("hold claude --for 10m")), held);
     assert_eq!(parse(&args("release claude")), ask(Request::Release("claude".into())));
     assert_eq!(parse(&args("-- make -j8")), Ok(Cmd::Exec(args("make -j8"))));
-    assert_eq!(parse(&args("--help")), Ok(Cmd::Help));
+    assert_eq!(parse(&args("set")), ask(Request::Settings));
+
+    let set = ask(Request::Set("off-below".into(), "30".into()));
+    assert_eq!(parse(&args("set off-below 30")), set);
+    for help in ["help", "--help", "help set", "set -h", "hold --help"] {
+      assert_eq!(parse(&args(help)), Ok(Cmd::Help), "{help}");
+    }
 
     let bytes = OsString::from_vec(vec![0xff]);
     let exec = parse(&[OsString::from("--"), "printf".into(), bytes.clone()]);
     assert_eq!(exec, Ok(Cmd::Exec(vec!["printf".into(), bytes.clone()])), "any bytes");
     assert!(parse(&[OsString::from("hold"), bytes]).is_err());
 
-    for bad in ["", "on 1x", "on 1h 2h", "hold", "hold --for 1h", "hold a --for", "--", "nap"] {
+    for bad in
+      ["", "on 1x", "on 1h 2h", "hold", "hold --for 1h", "hold a --for", "--", "nap", "set nap"]
+    {
       assert!(parse(&args(bad)).is_err(), "{bad:?}");
+    }
+  }
+
+  #[test]
+  fn help_fits_80_columns() {
+    let help = help().replace("\x1b[1m", "").replace("\x1b[36m", "").replace("\x1b[0m", "");
+    assert!(help.starts_with(&format!("awake {VERSION}: ")));
+    for x in help.lines() {
+      assert!(x.chars().count() <= 80, "wider than 80 columns: {x}");
     }
   }
 
@@ -475,6 +530,8 @@ mod tests {
       Request::On(Some(mins(90))),
       Request::Off,
       Request::Status,
+      Request::Settings,
+      Request::Set("display-sleep".into(), "on".into()),
       Request::Hold("claude".into(), None),
       Request::Hold("claude".into(), Some(Duration::from_secs(30))),
       Request::Release("claude".into()),
