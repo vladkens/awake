@@ -42,7 +42,7 @@ How it compares, measured on an M5 with macOS 27.2:
 - 🔒 **Turns off when the screen locks**
 - 🔋 **Battery rules**: off below a level (10–90 %), in Low Power Mode or when unplugged
 - 🚀 **Starts with the Mac**: launch at login, and keep awake at launch
-- 🤖 **A command line for scripts and agents**: `awake on 1h`, `awake -- make release`, named holds
+- 🤖 **A command line for scripts and agents**: `awake on 1h`, `awake -- make`, holds, settings
 - 🔄 **Updates itself** from the releases here, checked once a day
 - 🌍 **13 languages**: the Mac's, or the one set for Awake in System Settings
 - 🪶 **Idle at 0 % CPU**: nothing polls, macOS tells Awake what changed
@@ -74,7 +74,10 @@ awake status              # what keeps the Mac awake
 awake -- make release     # keep awake while the command runs, exit with its status
 awake hold build --for 2h # a named hold: until `awake release build`, or for the length
 awake release build
+awake set display-sleep on # change a setting at once; `awake set` shows them all
 ```
+
+`awake help` lists the commands and the settings.
 
 Holds keep the Mac awake beside the menu's session, so a script or an agent never turns off what you turned on. The menu lists them, and Turn Off ends them too. The battery rules apply to them; locking the screen doesn't end them. A command's hold ends with it, even when it's killed.
 

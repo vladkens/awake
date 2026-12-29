@@ -6,9 +6,9 @@
 //! session turned on by hand outlives. The status item, the menu and the window are nimbo's; what
 //! nimbo lacks is AppKit's, in `appkit.rs`. Updates come in place from GitHub's releases
 //! (`updater.rs`). Run with arguments, the binary is the command line (`cli.rs`), which asks the
-//! running app: on, off, the status, and holds by name or for a command, which keep the Mac awake
-//! beside the session. The menu and the window speak the Mac's language from `locales.toml`
-//! ([`LOCALES`]); the command line speaks English.
+//! running app: on, off, the status, the window's settings, and holds by name or for a command,
+//! which keep the Mac awake beside the session. The menu and the window speak the Mac's language
+//! from `locales.toml` ([`LOCALES`]); the command line speaks English.
 //!
 //!   make run
 
@@ -48,6 +48,8 @@ const RELEASE: AppInfo = AppInfo::new("me.vladkens.awake", "Awake").presence(Pre
 const DEV: AppInfo =
   AppInfo::new("me.vladkens.awake-dev", "Awake Dev").presence(Presence::Accessory);
 const HOUR: Duration = minutes(60);
+/// Launch at login waiting for the person, on the command line.
+const APPROVE: &str = "waits for you to allow it in System Settings → Login Items";
 /// The app's translations, every language side by side (`make i18n` keeps them): its English
 /// texts are the keys.
 const LOCALES: Localizations = include_str!("../locales.toml");
@@ -262,28 +264,59 @@ impl State {
       },
       FormEvent::Check => self.check(true),
       FormEvent::Install => self.install(),
-      FormEvent::Changed(settings) => {
-        let display = settings.display_sleeps != self.settings.display_sleeps;
-        self.settings = settings;
-        // The assertion of the other kind, for the same session.
-        if display && let Some(session) = self.session.take() {
-          match Assertion::new(!settings.display_sleeps) {
-            Some(assertion) => self.session = Some(Session { _assertion: assertion, ..session }),
-            None => self.stop(Some(Why::Refused)),
-          }
-        }
-
-        if display {
-          self.held = None;
-        }
-
-        self.settings.save();
-        self.enforce();
-        self.hold();
-      }
+      FormEvent::Changed(settings) => self.change(settings),
     }
 
     self.show();
+  }
+
+  /// The settings changed, in the window or by `awake set`: saved and followed at once.
+  fn change(&mut self, settings: Settings) {
+    let display = settings.display_sleeps != self.settings.display_sleeps;
+    self.settings = settings;
+    // The assertion of the other kind, for the same session.
+    if display && let Some(session) = self.session.take() {
+      match Assertion::new(!settings.display_sleeps) {
+        Some(assertion) => self.session = Some(Session { _assertion: assertion, ..session }),
+        None => self.stop(Some(Why::Refused)),
+      }
+    }
+
+    if display {
+      self.held = None;
+    }
+
+    self.settings.save();
+    self.enforce();
+    self.hold();
+  }
+
+  /// `awake set NAME VALUE`.
+  fn set(&mut self, name: &str, value: &str) -> Result<(), String> {
+    if name != settings::LOGIN {
+      let mut settings = self.settings;
+      settings.set(name, value)?;
+      self.change(settings);
+      return Ok(());
+    }
+
+    match autostart::set(&INFO, settings::on(name, value)?) {
+      Ok(autostart::State::RequiresApproval) => Err(APPROVE.into()),
+      Ok(_) => Ok(()),
+      Err(e) => Err(format!("{name}: {e}")),
+    }
+  }
+
+  /// `awake set`: the window's settings, a line each.
+  fn list(&self) -> String {
+    let login = match autostart::state(&INFO) {
+      Ok(autostart::State::Enabled) => "on",
+      Ok(autostart::State::RequiresApproval) => APPROVE,
+      _ => "off",
+    };
+
+    let value = |name| self.settings.get(name).unwrap_or_else(|| login.into());
+    settings::NAMES.iter().map(|(name, ..)| format!("{name:<16}  {}\n", value(name))).collect()
   }
 
   fn on_power(&mut self, change: Change) {
@@ -364,10 +397,17 @@ impl State {
     let wakes = request.wakes();
     let by_hand = matches!(request, Request::On(_));
     let mut added = None;
+
     match request {
       Request::On(length) => self.start(length, true),
       Request::Off => self.off(),
       Request::Status => {}
+      Request::Settings => return self.list(),
+      Request::Set(name, value) => {
+        if let Err(e) = self.set(&name, &value) {
+          return format!("error: {e}");
+        }
+      }
       Request::Hold(name, length) => {
         let until = length.map(|length| SystemTime::now() + length);
         let before = self.holds.insert((name.clone(), 0), until);
