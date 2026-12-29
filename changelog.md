@@ -1,3 +1,17 @@
+## v0.3.0 – 2026-12-29
+
+### Features
+
+- Added the settings to the command line, for scripts and agents: `awake set` shows them, `awake set display-sleep on` changes one at once (#22)
+
+### Improvements
+
+- Improved `awake help`: a line for each command and setting, in color; a mistyped command now gets a one-line error (#22)
+
+**Full Changelog**: https://github.com/vladkens/awake/compare/v0.2.1...v0.3.0
+
+---
+
 ## v0.2.1 – 2026-12-04
 
 ### Improvements
